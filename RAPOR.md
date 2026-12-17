@@ -10,11 +10,9 @@
 
 ## 1. Özet
 
-Bu raporda, 2 eklemli (2-DOF) düzlemsel robot kolun ters kinematik problemi yapay sinir ağları yöntemle çözülmüştür:
+Bu raporda, 2 eklemli (2-DOF) düzlemsel robot kolun ters kinematik problemi (Soru 3) yapay sinir ağları yöntemiyle çözülmüştür. Ağ, NumPy ile sıfırdan yazılmış bir MLP'dir (Multi-Layer Perceptron).
 
-1. **Yapay Sinir Ağı (YSA) çözümü** — NumPy ile sıfırdan yazılmış MLP (Multi-Layer Perceptron)
-
-Soru da öğrenci numarasına özgü parametrelerle (a₁=3, a₂=1, hedef (6, 5)) hedef çalışma uzayı dışında kaldığı tespit edilmiş; YSA bu durum için en yakın yaklaşımı vermiştir.
+Öğrenci numarasından gelen parametrelerle (a₁=3, a₂=1, hedef (6, 5)) hedefin çalışma uzayı dışında kaldığı tespit edilmiştir. Hedefi doğrudan ağa vermenin güvenilmez bir sonuç ürettiği gösterilmiş (ekstrapolasyon); bu nedenle hedef önce çalışma uzayının sınırına izdüşürülmüş, ardından YSA ile çözülmüştür. Bu yaklaşımla elde edilen çözüm, hedefe teorik olarak mümkün olan en küçük uzaklığa (3.810) çok yakın bir sonuç vermiştir (3.817).
 
 ---
 
@@ -49,7 +47,9 @@ $$y = a_1 \sin(q_1) + a_2 \sin(q_1 + q_2)$$
 Hedef noktanın orijine uzaklığı:
 $$r = \sqrt{6^2 + 5^2} = \sqrt{61} \approx 7.81$$
 
-7.81 > 4 olduğundan **hedef geometrik olarak ulaşılamaz**. Bu durum, geleneksel analitik IK yöntemlerinde çözüm vermez (cos(q₂) > 1 çıkar, arccos tanımsızdır). YSA gibi öğrenme tabanlı yöntemlerin bir avantajı burada görülür: ağ, eğitim aralığı dışındaki noktalar için bile **en iyi yaklaşımı** üretmeye çalışır.
+7.81 > 4 olduğundan **hedef geometrik olarak ulaşılamaz**. Hedef değerleri ödev gereği öğrenci numarasının son iki hanesinden (XY = 65) alındığı için bu durum verinin bir özelliğidir. Analitik IK bu noktada çözüm vermez (cos(q₂) > 1 çıkar, arccos tanımsızdır). YSA ise her girişe bir çıktı üretir; ancak eğitim verisi yalnızca r ≤ 4 bölgesini kapsadığından, bu bölgenin dışındaki bir giriş için ağın çıktısı **ekstrapolasyondur ve güvenilir değildir** (bkz. 3.4).
+
+Bu nedenle uygulanan yaklaşım şudur: ulaşılamayan bir hedef için kolun yapabileceği en iyi şey, hedefe **en yakın ulaşılabilir noktaya** gitmektir. Bu nokta hedefle aynı doğrultuda, çalışma uzayının dış sınırındadır. Hedef önce bu noktaya izdüşürülür, ardından YSA'ya verilir (bkz. 3.5).
 
 ### 3.2 Yöntem — Multi-Layer Perceptron (MLP)
 
@@ -93,7 +93,7 @@ Bu kodlama açısal süreklilik sağlar.
 - Öğrenme oranı (learning rate): **0.005**
 - Mini-batch boyutu: **128**
 - Epoch sayısı: **400**
-- Ağırlık başlatma: Xavier/He benzeri (1/√fan_in)
+- Ağırlık başlatma: LeCun başlatma (std = 1/√fan_in)
 - Giriş normalizasyonu: z-score (sıfır ortalama, birim varyans)
 
 #### 3.2.4 İleri ve Geri Yayılım
@@ -134,7 +134,7 @@ Kayıp 0.143'ten **0.000291**'e düşmüştür — yaklaşık **490 kat** iyile�
 
 ### 3.3 Doğrulama — Ulaşılabilir Bir Test Noktası (Adım 4a)
 
-Ağın gerçekten IK'yı öğrendiğini göstermek için, bilinen bir açıdan üretilen noktayla doğrulama yapıldı:
+Ağın çalışma uzayı içinde IK'yı öğrendiğini kontrol etmek için, bilinen açılardan üretilen bir noktayla doğrulama yapıldı:
 
 - **Gerçek açılar:** q₁ = 45°, q₂ = 60°
 - **İleri kinematik ile hedef:** (x, y) = (1.8625, 3.0872)
@@ -142,36 +142,53 @@ Ağın gerçekten IK'yı öğrendiğini göstermek için, bilinen bir açıdan �
 - **Geri-kontrol (FK):** efektör konumu (1.8865, 3.0937)
 - **Konum hatası:** **0.025** birim
 
-Bu sonuç, ağın çalışma uzayı içinde IK'yı virgülden sonra 2 hane doğrulukla öğrendiğini ispatlar.
+Bu örnekte konum hatası 0.025 birimdir (kol boyunun yaklaşık %0.6'sı). q₂'deki açı hatası ise yaklaşık 1.45°'dir; ağ yaklaşık bir çözüm üretmektedir.
 
-### 3.4 Asıl Hedef İçin Tahmin (Adım 4b)
+### 3.4 Hedefi Doğrudan Ağa Vermek — Ekstrapolasyon Sorunu (Adım 4b)
 
-**Hedef:** (x, y) = (6, 5) — çalışma uzayı dışında
+Karşılaştırma amacıyla (6, 5) hedefi önce hiçbir ön işlem yapılmadan ağa verildi.
 
 **YSA çıkışı (ham):**
 - sin q₁ = 1.1443, cos q₁ = 0.3690
 - sin q₂ = −2.8723, cos q₂ = 2.0066
 
-(|sin|, |cos| > 1 değerleri ekstrapolasyon nedeniyledir; atan2 yine doğru yön açısını verir.)
-
 **Tahmin:**
-- q₁ = atan2(1.1443, 0.3690) = **72.1280°**
-- q₂ = atan2(−2.8723, 2.0066) = **−55.0616°**
+- q₁ = atan2(1.1443, 0.3690) = **72.13°**
+- q₂ = atan2(−2.8723, 2.0066) = **−55.06°**
 
 **İleri kinematik kontrolü:**
 - Efektör konumu: (1.8766, 3.1487)
-- Hedefe uzaklık: **4.5199**
+- Hedefe uzaklık: **4.5199** (teorik minimum 3.8102)
 
-### 3.5 En Yakın Ulaşılabilir Nokta ile Karşılaştırma
+**Yorum:** Bu çıktı güvenilir değildir:
+1. Sinüs ve kosinüs değerlerinin mutlak değeri 1'i aşmıştır; bunlar geçerli bir açıya karşılık gelmez.
+2. q₂ = −55°, eğitim aralığının ([0°, 180°]) dışındadır.
+3. Kol, hedefin yönüne (39.8°) değil 72° yönüne bakmaktadır; hedefe uzaklık teorik minimumdan belirgin biçimde fazladır.
 
-(6, 5) yönündeki çalışma uzayı sınırındaki en yakın nokta:
-- Sınır noktası: (3.0729, 2.5607)
-- Bu noktaya **kolu tam uzatarak** (q₂ = 0°) ulaşılır.
-- q₁ = atan2(5, 6) = **39.8056°**
+Sebep, (6, 5) noktasının (r ≈ 7.81) eğitim verisinin kapsadığı bölgenin (r ≤ 4) çok dışında olmasıdır. Ağ bu bölgede ekstrapolasyon yapmaktadır. Bu, YSA tabanlı IK'nın bilinen bir sınırlamasıdır: ağ yalnızca eğitildiği bölgede güvenilirdir.
 
-YSA'nın tahmini bu ideal noktadan biraz sapmıştır çünkü:
-1. Hedef eğitim verisinin **çok dışındadır** (extrapolation).
-2. Ağ, ekstrapolasyon bölgesinde tanh non-lineeritesi nedeniyle doyuma ulaşmıştır.
+### 3.5 Önerilen Çözüm — Çalışma Uzayı Sınırına İzdüşüm (Adım 4c)
+
+Ulaşılamayan bir hedef için kolun yapabileceği en iyi şey, hedefe en yakın ulaşılabilir noktaya gitmektir. Bu nokta hedefle aynı doğrultuda, çalışma uzayının dış sınırındadır:
+
+$$(x_p, y_p) = (x, y) \cdot \frac{a_1 + a_2}{\sqrt{x^2 + y^2}}$$
+
+Tam sınırda (r = a₁ + a₂) q₂ = 0° olur; bu, eğitim aralığının tam kenarıdır. Ağın kenarda daha az doğru olabileceği düşünülerek nokta sınırın %0.1 içine alınmıştır (ölçek katsayısı 0.999). Hedef iç yarıçapın içinde kalsaydı (r < |a₁ − a₂|), aynı mantıkla iç sınıra izdüşürülecekti; kod bu durumu da ele almaktadır.
+
+**İzdüşürülmüş hedef:** (3.0698, 2.5582), r = 3.996
+
+**YSA tahmini:**
+- q₁ = **37.47°**
+- q₂ = **7.40°**
+
+**İleri kinematik kontrolü:**
+- Efektör konumu: (3.0897, 2.5306)
+- İzdüşürülmüş noktaya hata: 0.034
+- Asıl hedef (6, 5)'e uzaklık: **3.8168**
+
+**Teorik en iyi çözüm** (kol tam uzanmış): q₁ = atan2(5, 6) = 39.81°, q₂ = 0°, hedefe uzaklık = √61 − 4 = **3.8102**.
+
+İzdüşüm + YSA yaklaşımı, hedefe uzaklığı 4.52'den 3.817'ye indirmiştir. Bu değer teorik minimumdan yalnızca 0.007 birim fazladır.
 
 ---
 
@@ -179,12 +196,14 @@ YSA'nın tahmini bu ideal noktadan biraz sapmıştır çünkü:
 
 ### 4.1 Sonuç Tablosu
 
-| Soru | Yöntem | q₁ | q₂ | Konum Hatası |
+| Durum | Yöntem | q₁ | q₂ | Hedefe uzaklık |
 |---|---|---:|---:|---:|
-| S3 (validasyon) | YSA — ulaşılabilir nokta | 45.01° | 58.55° | 0.025 |
-| **S3 (hedef)** | **YSA — (6, 5)** | **72.13°** | **-55.06°** | **4.52*** |
+| Doğrulama (45°, 60°) | YSA | 45.01° | 58.55° | 0.025 |
+| Hedef (6, 5) | YSA — doğrudan (ekstrapolasyon) | 72.13° | −55.06° | 4.520 |
+| **Hedef (6, 5)** | **İzdüşüm + YSA (önerilen)** | **37.47°** | **7.40°** | **3.817** |
+| Hedef (6, 5) | Teorik en iyi (referans) | 39.81° | 0.00° | 3.810 |
 
-(*) Hedef çalışma uzayı dışında olduğundan, "konum hatası" geometrik olarak kaçınılmazdır; en iyi durumda 7.81 − 4 = 3.81 birim olur.
+Hedef çalışma uzayı dışında olduğundan 3.81 birimlik uzaklık geometrik olarak kaçınılmazdır.
 
 ### 4.2 Yöntem Karşılaştırması
 
@@ -192,7 +211,7 @@ YSA'nın tahmini bu ideal noktadan biraz sapmıştır çünkü:
 |---|---|---|---|
 | Tam doğruluk | ✓ | ✓ | ✗ (yaklaşık) |
 | Çoklu çözüm | ✓ (2 adet açıkça) | ✓ (2 adet açıkça) | ✗ (tek konfig.) |
-| Çalışma uzayı dışında | ✗ (tanımsız) | ✗ (tanımsız) | ✓ (yaklaşık) |
+| Çalışma uzayı dışında | ✗ (tanımsız) | ✗ (tanımsız) | ✗ (ekstrapolasyon güvenilmez; ön işlem gerekir) |
 | Çoklu eklem (n ≥ 3) | Zor | Çok zor | ✓ (genişler) |
 | Hesaplama maliyeti (test) | Çok düşük | Çok düşük | Düşük (ileri yayılım) |
 | Eğitim maliyeti | Yok | Yok | Yüksek (offline) |
@@ -200,8 +219,9 @@ YSA'nın tahmini bu ideal noktadan biraz sapmıştır çünkü:
 ### 4.3 Değerlendirme
 
 - **Analitik ve geometrik yöntemler**, 2-DOF gibi düşük serbestlik dereceli sistemlerde **en doğru ve verimli** seçimdir.
-- **YSA**, daha karmaşık (yüksek-DOF) sistemlerde ya da çalışma uzayı sınırında en yakın çözümün arandığı durumlarda avantaj sağlar.
-- Bu çalışmadaki YSA, çalışma uzayı **içinde** mükemmele yakın doğruluk (hata < 0.03) verirken, **dışında** geometrik kısıtlamalar nedeniyle ulaşılamaz noktaya en iyi yaklaşımı üretmiştir.
+- **YSA**, analitik çözümün zor olduğu daha karmaşık (yüksek-DOF) sistemlerde avantaj sağlar.
+- Bu çalışmadaki YSA, çalışma uzayı **içinde** yaklaşık çözümler üretmiştir (doğrulama noktasında hata 0.025). Çalışma uzayı **dışındaki** bir hedef doğrudan verildiğinde ise güvenilmez sonuç vermiştir.
+- Hedefin önce çalışma uzayı sınırına izdüşürülmesi bu sorunu çözmüş ve teorik en iyi sonuca çok yakın bir çözüm (3.817 vs 3.810) elde edilmiştir. Bu, öğrenme tabanlı yöntemlerin, geçerlilik bölgesini kontrol eden basit bir geometrik ön işlemle birlikte kullanılması gerektiğini göstermektedir.
 
 ---
 
