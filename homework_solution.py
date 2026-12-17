@@ -10,6 +10,15 @@ import numpy as np
 import sys, io
 sys.stdout = io.TextIOWrapper(sys.stdout.buffer, encoding='utf-8')
 
+
+def fk(q1d, q2d, A1, A2):
+    """Ileri kinematik: eklem acilari (derece) -> uc-efektor konumu (x, y)."""
+    q1r, q2r = np.radians(q1d), np.radians(q2d)
+    xx = A1*np.cos(q1r) + A2*np.cos(q1r + q2r)
+    yy = A1*np.sin(q1r) + A2*np.sin(q1r + q2r)
+    return xx, yy
+
+
 # SORU 3 - YAPAY SINIR AGI (Sira 41 -> C secenegi)
 # a1=3, a2=1, hedef (x,y)=(6, 5)
 print()
@@ -27,8 +36,9 @@ dist = np.sqrt(x_s**2 + y_s**2)
 print(f"Maksimum erisim: a1+a2 = {max_reach}")
 print(f"Minimum erisim:  |a1-a2| = {min_reach}")
 print(f"Hedef uzakligi:  sqrt(36+25) = {dist:.4f}")
-print(f"NOT: Hedef calisma uzayi disinda ({dist:.2f} > {max_reach}). YSA")
-print("     en yakin ulasilabilir noktaya en iyi yaklasimi verecektir.")
+print(f"NOT: Hedef calisma uzayi disinda ({dist:.2f} > {max_reach}).")
+print("     Hedef, ogrenci numarasindan (XY=65) geldigi icin bu bir veri ozelligidir.")
+print("     Cozum: hedef once calisma uzayi sinirina izdusurulecek, sonra YSA'ya verilecek.")
 print()
 
 # ---------- Egitim verisi ----------
@@ -68,7 +78,7 @@ print("  Kayip: MSE, Optimizer: Adam, learning_rate=0.005")
 def tanh(z): return np.tanh(z)
 def dtanh(a): return 1 - a*a
 
-# Parametreler (He / Xavier benzeri)
+# Parametreler (LeCun baslatma: std = 1/sqrt(fan_in))
 def init(shape):
     fan_in = shape[0]
     return np.random.randn(*shape) * np.sqrt(1.0/fan_in)
@@ -151,42 +161,64 @@ err_t = np.sqrt((x_re - x_t)**2 + (y_re - y_t)**2)
 print(f"  YSA tahmini: q1={q1_t:.4f} deg, q2={q2_t:.4f} deg")
 print(f"  Geri-kontrol: efektor=({x_re:.4f}, {y_re:.4f}), hata={err_t:.6f}")
 
+def ysa_tahmin(xx, yy):
+    """YSA ile (x, y) -> (q1, q2) derece; ham cikisi da dondurur."""
+    p_norm = (np.array([[xx, yy]]) - x_mean) / x_std
+    out, _ = forward(p_norm)
+    sq1, cq1, sq2, cq2 = out[0]
+    return np.degrees(np.arctan2(sq1, cq1)), np.degrees(np.arctan2(sq2, cq2)), out[0]
+
+# ---------- 4b: Hedefi oldugu gibi aga vermek (ekstrapolasyon) ----------
 print()
-print("Adim 4b: Asil hedef (x,y) icin tahmin")
-target = np.array([[x_s, y_s]])
-target_norm = (target - x_mean) / x_std
-pred, _ = forward(target_norm)
-sin_q1_p, cos_q1_p, sin_q2_p, cos_q2_p = pred[0]
-q1_pred = np.degrees(np.arctan2(sin_q1_p, cos_q1_p))
-q2_pred = np.degrees(np.arctan2(sin_q2_p, cos_q2_p))
-print(f"  Ag cikisi (ham): {pred[0]}")
-print(f"  q1 (YSA tahmini) = atan2({sin_q1_p:.4f}, {cos_q1_p:.4f}) = {q1_pred:.4f} derece")
-print(f"  q2 (YSA tahmini) = atan2({sin_q2_p:.4f}, {cos_q2_p:.4f}) = {q2_pred:.4f} derece")
+print("Adim 4b: Hedefi DOGRUDAN aga vermek (karsilastirma amacli)")
+q1_raw, q2_raw, out_raw = ysa_tahmin(x_s, y_s)
+x_raw, y_raw = fk(q1_raw, q2_raw, A1=a1_s, A2=a2_s)
+err_raw = np.hypot(x_raw - x_s, y_raw - y_s)
+print(f"  Ag cikisi (ham) [sin q1, cos q1, sin q2, cos q2]: {np.round(out_raw, 4)}")
+print(f"  q1 = {q1_raw:.4f} deg, q2 = {q2_raw:.4f} deg")
+print(f"  Ileri kinematik kontrol: efektor = ({x_raw:.4f}, {y_raw:.4f}), hedefe uzaklik = {err_raw:.4f}")
+print("  YORUM: (6,5) egitim verisinin (r <= 4) cok disinda. |sin|,|cos| > 1 cikmasi ve")
+print("  q2'nin egitim araligi [0, 180] disina dusmesi, agin ekstrapolasyon yaptigini")
+print("  gosterir. Bu cikti GUVENILIR DEGILDIR.")
 
-# Ileri kinematik ile dogrulama
+# ---------- 4c: Hedefi calisma uzayi sinirina izdusurup aga vermek ----------
+print()
+print("Adim 4c: Hedefi calisma uzayi sinirina izdusurup aga vermek")
+# Ulasilamayan hedefe en yakin ulasilabilir nokta: ayni yonde, r = a1 + a2.
+# Tam sinirda (r = a1+a2) q2 = 0 olur; bu egitim araliginin tam kenari oldugu icin
+# noktayi sinirin cok az icine (%0.1) aliyoruz.
+if dist > max_reach:
+    olcek = 0.999 * max_reach / dist
+elif dist < min_reach:
+    olcek = 1.001 * min_reach / dist
+else:
+    olcek = 1.0
+x_p, y_p = x_s * olcek, y_s * olcek
+print(f"  Izdusurulmus hedef: ({x_p:.4f}, {y_p:.4f}), r = {np.hypot(x_p, y_p):.4f}")
+q1_pred, q2_pred, out_p = ysa_tahmin(x_p, y_p)
 x_chk, y_chk = fk(q1_pred, q2_pred, A1=a1_s, A2=a2_s)
-err = np.sqrt((x_chk - x_s)**2 + (y_chk - y_s)**2)
-print(f"  Ileri kinematik kontrol: efektor konumu = ({x_chk:.4f}, {y_chk:.4f})")
-print(f"  Hedefe uzaklik (hata) = {err:.4f}")
-print(f"  (Hedef calisma uzayi disinda oldugundan, YSA en yakin smasa")
-print(f"   yaklasik uzaylik nokta icin acilari uretmistir.)")
+err_proj = np.hypot(x_chk - x_p, y_chk - y_p)   # izdusurulmus noktaya hata
+err = np.hypot(x_chk - x_s, y_chk - y_s)        # asil hedefe uzaklik
+print(f"  Ag cikisi (ham): {np.round(out_p, 4)}")
+print(f"  q1 (YSA) = {q1_pred:.4f} deg, q2 (YSA) = {q2_pred:.4f} deg")
+print(f"  Ileri kinematik kontrol: efektor = ({x_chk:.4f}, {y_chk:.4f})")
+print(f"  Izdusurulmus noktaya hata = {err_proj:.4f}")
+print(f"  Asil hedef (6,5)'e uzaklik = {err:.4f}")
 
-# En yakin ulasilabilir nokta ile karsilastirma (calisma uzayi sinir hatti)
+# ---------- Teorik en iyi cozum ile karsilastirma ----------
 x_closest = x_s * (max_reach / dist)
 y_closest = y_s * (max_reach / dist)
-print()
-print("Karsilastirma: En yakin ulasilabilir nokta (calisma uzayi sinirinda)")
-print(f"  ({x_closest:.4f}, {y_closest:.4f}) -- yon (6,5) ile ayni, mesafe = {max_reach}")
-# Tam uzanma => q2 = 0, q1 = atan2(y, x)
 q1_ext = np.degrees(np.arctan2(y_s, x_s))
-print(f"  Bu durumda q2 = 0 deg, q1 = atan2(5,6) = {q1_ext:.4f} derece")
+print()
+print("Karsilastirma: Teorik en iyi cozum (kol tam uzanmis)")
+print(f"  En yakin ulasilabilir nokta: ({x_closest:.4f}, {y_closest:.4f})")
+print(f"  q1 = atan2(5,6) = {q1_ext:.4f} deg, q2 = 0 deg")
+print(f"  Hedefe minimum uzaklik = sqrt(61) - 4 = {dist - max_reach:.4f}")
 
 print()
 print("="*70)
 print("SONUC OZETI")
 print("="*70)
-print(f"S1 (formul) :  q1 = {q1_down:.2f} deg, q2 = {q2_down:.2f} deg  (dirsek asagi)")
-print(f"               q1 = {q1_up:.2f} deg, q2 = {q2_up:.2f} deg  (dirsek yukari)")
-print(f"S2 (geometri): Ayni sonuclar (dogrulama)")
-print(f"S3 (YSA)    :  q1 = {q1_pred:.2f} deg, q2 = {q2_pred:.2f} deg")
-print(f"               Hedef ulasilamaz - YSA en yakin cozumu uretti.")
+print(f"Dogrudan YSA (ekstrapolasyon): q1 = {q1_raw:.2f} deg, q2 = {q2_raw:.2f} deg, hedefe uzaklik = {err_raw:.4f}  (guvenilmez)")
+print(f"Izdusum + YSA (onerilen)     : q1 = {q1_pred:.2f} deg, q2 = {q2_pred:.2f} deg, hedefe uzaklik = {err:.4f}")
+print(f"Teorik en iyi                : q1 = {q1_ext:.2f} deg, q2 = 0.00 deg, hedefe uzaklik = {dist - max_reach:.4f}")
