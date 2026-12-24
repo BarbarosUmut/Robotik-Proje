@@ -1,4 +1,4 @@
-# Robotik Ödev Raporu — Ters Kinematik Çözümü
+# Robotik Ödev Raporu Ters Kinematik Çözümü
 
 **Öğrenci:** Umut Barbaros Babahan
 **Öğrenci No:** 230212065 (KLXY = 2065)
@@ -51,7 +51,7 @@ $$r = \sqrt{6^2 + 5^2} = \sqrt{61} \approx 7.81$$
 
 Bu nedenle uygulanan yaklaşım şudur: ulaşılamayan bir hedef için kolun yapabileceği en iyi şey, hedefe **en yakın ulaşılabilir noktaya** gitmektir. Bu nokta hedefle aynı doğrultuda, çalışma uzayının dış sınırındadır. Hedef önce bu noktaya izdüşürülür, ardından YSA'ya verilir (bkz. 3.5).
 
-### 3.2 Yöntem — Multi-Layer Perceptron (MLP)
+### 3.2 Yöntem - Multi-Layer Perceptron (MLP)
 
 #### 3.2.1 Veri Üretimi (Adım 1)
 
@@ -69,7 +69,7 @@ y_train = a1·sin(q1) + a2·sin(q1+q2)
 
 Bu kısıtlama IK fonksiyonunu **tek-değerli** hale getirir; aksi takdirde aynı (x, y) için iki farklı (q₁, q₂) eğitim örneği olur, MSE kaybı iki çözümün ortalamasına yakınsar ve ağ doğru sonuç veremez.
 
-#### 3.2.2 Çıkış Kodlaması — Açısal Süreklilik Problemi
+#### 3.2.2 Çıkış Kodlaması - Açısal Süreklilik Problemi
 
 Açıları doğrudan q₁, q₂ olarak hedeflemek **açısal sıçramaya** (örn. 359° → 1°) ve ağda hataya yol açar. Bu nedenle her açıyı **(sin, cos)** çifti olarak öğretiyoruz:
 
@@ -132,7 +132,7 @@ $$\theta_t = \theta_{t-1} - \alpha \cdot \frac{\hat{m}_t}{\sqrt{\hat{v}_t} + \ep
 
 Kayıp 0.143'ten **0.000291**'e düşmüştür — yaklaşık **490 kat** iyileşme. Ağ ters kinematiği başarıyla öğrenmiştir.
 
-### 3.3 Doğrulama — Ulaşılabilir Bir Test Noktası (Adım 4a)
+### 3.3 Doğrulama - Ulaşılabilir Bir Test Noktası (Adım 4a)
 
 Ağın çalışma uzayı içinde IK'yı öğrendiğini kontrol etmek için, bilinen açılardan üretilen bir noktayla doğrulama yapıldı:
 
@@ -144,7 +144,7 @@ Ağın çalışma uzayı içinde IK'yı öğrendiğini kontrol etmek için, bili
 
 Bu örnekte konum hatası 0.025 birimdir (kol boyunun yaklaşık %0.6'sı). q₂'deki açı hatası ise yaklaşık 1.45°'dir; ağ yaklaşık bir çözüm üretmektedir.
 
-### 3.4 Hedefi Doğrudan Ağa Vermek — Ekstrapolasyon Sorunu (Adım 4b)
+### 3.4 Hedefi Doğrudan Ağa Vermek - Ekstrapolasyon Sorunu (Adım 4b)
 
 Karşılaştırma amacıyla (6, 5) hedefi önce hiçbir ön işlem yapılmadan ağa verildi.
 
